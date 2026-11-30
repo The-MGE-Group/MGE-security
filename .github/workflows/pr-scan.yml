@@ -454,17 +454,18 @@ jobs:
                           link(lockfile),
                           f"`{name}@{version}` ({eco}) is listed in {link(lockfile)} and matches: {lines}.",
                           fix, f"{lockfile}|{name}|{version}|vulnerable")
-                  bad = pkg.get("license_violations") or []
+                  # Only licenses that can force you to publish your own code are reported. Weak copyleft (MPL,
+                  # LGPL) and unusual names are fine for using a library unchanged; fixing them makes nothing
+                  # safer, so they would only be noise.
+                  bad = [b for b in (pkg.get("license_violations") or []) if STRONG_COPYLEFT.search(b)]
                   if bad:
-                      strong = any(STRONG_COPYLEFT.search(b) for b in bad)
-                      add("osv", "license", "high" if strong else "medium",
+                      add("osv", "license", "high",
                           f"License risk: {name}@{version} uses {', '.join(bad)}",
                           link(lockfile),
                           f"`{name}@{version}` in {link(lockfile)} is licensed {', '.join(bad)} according to deps.dev, "
                           "which is not on the allowed list.",
-                          ("This license can require you to publish your own source code. Replace the package, or get "
-                           "legal advice before keeping it." if strong else
-                           "Check the license terms. If it is acceptable, add it to the `allowed-licenses` setting."),
+                          "This license can require you to publish your own source code. Replace the package, or get "
+                          "legal advice before keeping it.",
                           f"{lockfile}|{name}|{version}|license")
 
           # ---------- Opengrep ----------

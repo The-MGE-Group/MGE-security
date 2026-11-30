@@ -22,7 +22,7 @@ verify-before-commit workflow in any project with one command.
 | Keys confirmed to still work | [TruffleHog](https://github.com/trufflesecurity/trufflehog) 3.99.3 | always |
 | Packages with a published vulnerability | [OSV-Scanner](https://github.com/google/osv-scanner) 2.7.0 | high or critical advisory |
 | Packages reported as malicious (OpenSSF feed) | OSV-Scanner 2.7.0 | always |
-| Licenses that can force you to publish your code | OSV-Scanner 2.7.0 with [deps.dev](https://deps.dev) data | GPL, AGPL, SSPL and similar |
+| Licenses that can force you to publish your code | OSV-Scanner 2.7.0 with [deps.dev](https://deps.dev) data | GPL, AGPL, SSPL and similar (weak copyleft such as MPL and LGPL isn't reported: it's fine for using a library unchanged, and changing it makes nothing safer) |
 | Risky code patterns | [Opengrep](https://github.com/opengrep/opengrep) 1.31.0, community security rules | rule marked ERROR |
 | Next.js and Supabase mistakes (MGE rules, see below) | Opengrep 1.31.0, [rules/mge.yaml](rules/mge.yaml) | secret key reachable from the browser |
 | List of every package (SBOM) | OSV-Scanner 2.7.0 | never (attached to the run as `sbom.cdx.json`) |
