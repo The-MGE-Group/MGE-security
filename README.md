@@ -145,6 +145,16 @@ plain explanations there (`src/lib/security/report.ts` in mge-sign).
 
 ## Fixing findings with Claude
 
+**Any repository, nothing to install:** MGE Admin starts [fix-repo.yml](.github/workflows/fix-repo.yml)
+here with the repository's name. It checks that repository out with the organization's MGE Admin
+token, runs Claude on it, pushes a branch and opens the pull request there; the repository's own scan
+and build run on it, and MGE Admin shows Merge once they pass. MGE Admin writes the two secrets it
+needs here (`ANTHROPIC_API_KEY` and `MGE_FIX_TOKEN`, its GitHub token) each time it starts a fix, so
+a new client repository works as soon as it has a code scan. Only workflows in this repository can
+use those secrets, and only organization members can change them. The per-repository
+[fix.yml](.github/workflows/fix.yml) below still works where it is installed.
+
+
 Lower-level notes pile up (hundreds of "HTML built from text" and the like) and nobody opens a code
 editor for them. MGE Admin's Security page has **Fix with Claude** for them: it starts
 [fix.yml](.github/workflows/fix.yml) in the project, which
