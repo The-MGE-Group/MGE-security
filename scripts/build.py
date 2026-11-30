@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-WORKFLOWS = [Path(".github/workflows/pr-scan.yml"), Path(".github/workflows/weekly-scan.yml")]
+WORKFLOWS = [Path(".github/workflows/pr-scan.yml"), Path(".github/workflows/weekly-scan.yml"), Path(".github/workflows/fix.yml")]
 BLOCK = re.compile(r"^( *)(#|//) >>> BEGIN (\S+)([^\n]*)\n.*?^\1\2 <<< END \3\n", re.M | re.S)
 
 

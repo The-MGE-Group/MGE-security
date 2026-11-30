@@ -143,6 +143,33 @@ plain words, says what needs doing first, and can merge Dependabot updates and s
 starting `Risky code pattern: <rule>` and `License risk: <package> uses <license>` are matched to
 plain explanations there (`src/lib/security/report.ts` in mge-sign).
 
+## Fixing findings with Claude
+
+Lower-level notes pile up (hundreds of "HTML built from text" and the like) and nobody opens a code
+editor for them. MGE Admin's Security page has **Fix with Claude** for them: it starts
+[fix.yml](.github/workflows/fix.yml) in the project, which
+
+1. takes the findings you picked from the newest scan of the default branch,
+2. has Claude ([Claude Code GitHub Action](https://github.com/anthropics/claude-code-action) v1.0.290)
+   fix each real problem with the smallest change, or mark a false alarm with a `nosemgrep` comment and
+   a reason, then run the project's own type check, lint and tests,
+3. opens a pull request labelled `mge-security-fix` with a plain-English summary, and
+4. starts the MGE Security scan on it. Merge it from MGE Admin once the scan and the build pass.
+
+Claude only edits files and runs the project's checks: no git, no `gh`, no token. It can't change
+`.github/`, `package.json` or the lockfile (the workflow drops such changes). Licenses and leaked keys
+are never handed to it: a person decides those.
+
+Switch it on in a project:
+1. Copy [templates/mge-security-fix.yml](templates/mge-security-fix.yml) to `.github/workflows/mge-security-fix.yml`.
+2. Add an `ANTHROPIC_API_KEY` secret: once for the organization (**Organization settings**, **Secrets and
+   variables**, **Actions**, **New organization secret**, repository access: all private repositories), or
+   per project.
+3. Once for the organization: **Settings**, **Actions**, **General**, tick **Allow GitHub Actions to create
+   and approve pull requests**, and Save. Without it the workflow can't open the pull request.
+
+Each run costs Claude usage on that key; a few hundred notes is one run.
+
 ## When a finding is a false alarm
 
 - Gitleaks: add the line shown in the report to `.gitleaksignore` in the project.
