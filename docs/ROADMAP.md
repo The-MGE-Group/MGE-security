@@ -21,6 +21,7 @@ limits, (c) not possible or not worth it right now.
 | 14 | Supabase security advisor | a | Weekly scan |
 | 22 | Role and cross-tenant access | a | Weekly scan, access test |
 | 23 | Retesting | a | Issues close themselves when a later full scan no longer finds them |
+| 24 | One place to see it all | a | MGE Admin, Security page: scans, Dependabot updates and alerts, what to do first |
 
 ## Not built yet, waiting for the owner's decision
 
