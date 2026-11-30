@@ -11,7 +11,10 @@ permissions:
 jobs:
   weekly:
     uses: The-MGE-Group/MGE-security/.github/workflows/weekly-scan.yml@main
-    secrets: inherit
+    secrets:
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      SUPABASE_ADVISOR_TOKEN: ${{ secrets.SUPABASE_ADVISOR_TOKEN }}
+      MGE_TEST_PASSWORD: ${{ secrets.MGE_TEST_PASSWORD }}
     with:
       target-url: https://CHANGE-test-deployment.vercel.app      # CHANGE: a preview or staging address
       production-hosts: CHANGE.example.com, www.CHANGE.example.com  # CHANGE: every production host name

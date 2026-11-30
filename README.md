@@ -63,14 +63,12 @@ A green check means these tools found nothing. It does not mean the software is 
 - **Secrets in unusual formats.** TruffleHog only reports keys it proved are live.
 - **Legal advice.** License results come from deps.dev and can be wrong.
 
-## Setup, once for the organization
+## Setup, once per client GitHub account
 
-1. Open https://github.com/The-MGE-Group/MGE-security/settings/actions
-2. Scroll to the bottom, to the box titled **Access**.
-3. Click **Accessible from repositories in the 'The-MGE-Group' organization**.
-4. Click **Save**.
-
-This only works for **private** repositories ([GitHub docs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#allowing-access-to-components-in-a-private-repository)).
+This repository is public, so any GitHub account or organization can use the scans. In the
+client's organization (or the repo, for a personal account): **Settings**, **Actions**,
+**General**, then choose **Allow all actions and reusable workflows** and **Save**
+([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)).
 
 ## Switching on the pull-request scan in a project
 
@@ -112,7 +110,7 @@ staging branch, and a separate test Supabase project.
 |---|---|
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Lets the scan past Vercel's preview protection. In Vercel: the project, **Settings**, **Deployment Protection**, **Protection Bypass for Automation** ([Vercel docs](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)) |
 | `SUPABASE_ADVISOR_TOKEN` | A Supabase access token. If Supabase offers permission choices, give it only "advisors read" |
-| `MGE_TEST_PASSWORD` (or one per user) | The test users' password, as named in `access-test.json` |
+| `MGE_TEST_PASSWORD` | The test users' password. Use this one name for every user in `access-test.json`: a repo in another organization can only pass the three secrets listed here |
 
 Options in `access-test.json`:
 - `tenant_routes`: the test reads your API code, finds every route with the tenant in its address
