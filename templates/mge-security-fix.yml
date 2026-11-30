@@ -13,6 +13,10 @@ on:
         description: "Claude model"
         required: false
         default: claude-opus-5-5
+      workspace:
+        description: "Anthropic workspace ID, if the key needs one"
+        required: false
+        default: ""
 permissions:
   contents: write
   pull-requests: write
@@ -23,5 +27,6 @@ jobs:
     with:
       ids: ${{ inputs.ids }}
       model: ${{ inputs.model }}
+      workspace: ${{ inputs.workspace }}
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

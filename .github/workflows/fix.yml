@@ -19,6 +19,10 @@ on:
         description: "Claude model"
         type: string
         default: claude-opus-5-5
+      workspace:
+        description: "Anthropic workspace ID (wrkspc_...), for a key that must name its workspace on every request"
+        type: string
+        default: ""
       scan-workflow:
         description: "The project's pull-request scan workflow file, run again on the fix"
         type: string
@@ -44,6 +48,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       IDS: ${{ inputs.ids }}
       MODEL: ${{ inputs.model }}
+      WORKSPACE: ${{ inputs.workspace }}
       SCAN_WORKFLOW: ${{ inputs.scan-workflow }}
       REPORT_NAME: ${{ inputs.report-name }}
       BRANCH: mge-security/fix-${{ github.run_id }}
@@ -53,6 +58,7 @@ jobs:
           [[ "$MODEL" =~ ^claude-[a-z0-9.-]+$ ]] || { echo "::error::Not a Claude model name: $MODEL"; exit 1; }
           [[ "$IDS" =~ ^[A-Za-z0-9,\ ]+$ ]] || { echo "::error::ids must be finding ids or all"; exit 1; }
           [[ "$SCAN_WORKFLOW" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || { echo "::error::Bad scan workflow name"; exit 1; }
+          [[ -z "$WORKSPACE" || "$WORKSPACE" =~ ^wrkspc_[A-Za-z0-9]+$ ]] || { echo "::error::Not an Anthropic workspace ID: $WORKSPACE"; exit 1; }
 
       - name: Get the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,6 +158,9 @@ jobs:
 
       - name: Claude fixes them
         if: steps.pick.outputs.count != '0'
+        env:
+          # A key that isn't tied to one workspace is refused unless every request names it.
+          ANTHROPIC_CUSTOM_HEADERS: "${{ inputs.workspace != '' && format('anthropic-workspace-id: {0}', inputs.workspace) || '' }}"
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
