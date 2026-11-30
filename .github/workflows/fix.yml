@@ -218,10 +218,17 @@ jobs:
           } >> "$summary"
           git switch -q -c "$BRANCH"
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Fix $COUNT MGE Security finding(s) with Claude"
+            commit -q -F <(printf 'Fix %s MGE Security finding(s) with Claude\n\n' "$COUNT"; cat "$summary")
           git push -q origin "$BRANCH"
           gh label create mge-security-fix --color 0e8a16 --description "Fix made by MGE Security with Claude" 2>/dev/null || true
-          url=$(gh pr create --base "$BASE" --head "$BRANCH" --title "Fix $COUNT security notes (Claude)" --body-file "$summary" --label mge-security-fix)
-          echo "Pull request: $url" >> "$GITHUB_STEP_SUMMARY"
-          # A pull request opened with this token starts no workflows, so start the scan on it by hand.
+          # Start the scan on the branch first: a pull request opened with this token starts no workflows.
           gh workflow run "$SCAN_WORKFLOW" --ref "$BRANCH" || echo "::warning::Could not start $SCAN_WORKFLOW on the fix; run it from the pull request."
+          # Organizations can forbid GitHub Actions from opening pull requests. Then the branch stays, and
+          # MGE Admin opens the pull request with its own token (Security shows "Claude's fix is ready").
+          if url=$(gh pr create --base "$BASE" --head "$BRANCH" --title "Fix $COUNT security notes (Claude)" --body-file "$summary" --label mge-security-fix 2>"$RUNNER_TEMP/pr.err"); then
+            echo "Pull request: $url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$RUNNER_TEMP/pr.err"
+            echo "Claude's fix is on branch \`$BRANCH\`. GitHub didn't let this workflow open the pull request; MGE Admin opens it (Security, Claude's fix is ready)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Fix pushed to $BRANCH; MGE Admin opens the pull request."
+          fi
