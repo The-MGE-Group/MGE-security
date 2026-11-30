@@ -1,0 +1,27 @@
+# Copy to .github/workflows/mge-security-fix.yml in a project: Claude fixes scan findings and opens
+# a pull request. MGE Admin's Security page starts it (Fix with Claude). Needs the ANTHROPIC_API_KEY
+# secret (an organization secret covers every project).
+name: MGE Security fix
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: 'Finding ids to fix, comma separated, or "all"'
+        required: true
+        default: all
+      model:
+        description: "Claude model"
+        required: false
+        default: claude-opus-5-5
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+jobs:
+  fix:
+    uses: The-MGE-Group/MGE-security/.github/workflows/fix.yml@main
+    with:
+      ids: ${{ inputs.ids }}
+      model: ${{ inputs.model }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
