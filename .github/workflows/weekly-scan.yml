@@ -53,6 +53,18 @@ on:
       artifact-name:
         type: string
         default: mge-security-weekly-report
+    # Declared so repos in other organizations (client accounts) can pass them by name.
+    # GitHub only allows "secrets: inherit" within the same organization.
+    secrets:
+      VERCEL_AUTOMATION_BYPASS_SECRET:
+        description: "Vercel Protection Bypass for Automation secret of the test project"
+        required: false
+      SUPABASE_ADVISOR_TOKEN:
+        description: "Supabase access token for the security advisor"
+        required: false
+      MGE_TEST_PASSWORD:
+        description: "Password of the test users named in access-test.json"
+        required: false
     outputs:
       blocking:
         value: ${{ jobs.scan.outputs.blocking }}
