@@ -128,6 +128,21 @@ Rules for the access test:
 - Each test user needs at least one `"expect": "allowed"` check. If that fails, the login is
   broken and the run says "Could not finish" instead of passing.
 
+## Seeing results in MGE Admin
+
+MGE Admin's **Security** page reads every repository in the organization through GitHub's API:
+the newest run of `mge-security.yml` and `mge-security-weekly.yml` on the default branch, the
+`findings.json` inside that run's report (`mge-security-report` or `mge-security-weekly-report`),
+Dependabot's open pull requests and alerts, and the issues labelled `mge-security`. It shows them in
+plain words, says what needs doing first, and can merge Dependabot updates and start a scan
+(`workflow_dispatch`, so keep that trigger in both templates).
+
+`findings.json` is therefore read by another program. Keep these fields and their meaning:
+`tools` (tool name to `ok...`, `skipped...` or a failure message), `blocking`, and per finding
+`tool`, `severity`, `title`, `where`, `proof`, `fix`, `id`, `blocks`. Adding fields is fine. Titles
+starting `Risky code pattern: <rule>` and `License risk: <package> uses <license>` are matched to
+plain explanations there (`src/lib/security/report.ts` in mge-sign).
+
 ## When a finding is a false alarm
 
 - Gitleaks: add the line shown in the report to `.gitleaksignore` in the project.
