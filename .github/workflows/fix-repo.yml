@@ -1,0 +1,242 @@
+# MGE Security: Claude fixes scan findings in ANY repository, from here (MGE Admin starts it).
+# Nothing is installed in the repository being fixed: this workflow checks it out with the
+# organization's MGE Admin token (secret MGE_FIX_TOKEN), runs Claude on it, pushes a branch there
+# and opens the pull request there. A pull request opened with that token starts the repository's own
+# MGE Security scan and build by itself; Merge in MGE Admin waits for both.
+#
+# Claude only edits files and runs the project's checks: it gets no git, no gh and no token.
+# Changes to .github/, package files and lockfiles are dropped. Licenses and leaked keys are never
+# handed to Claude (scripts/fix_select.py). Secrets ANTHROPIC_API_KEY and MGE_FIX_TOKEN are written
+# here by MGE Admin each time it starts a fix.
+# Blocks marked BEGIN/END are copied in from scripts/ by scripts/build.py.
+name: MGE Security fix any repository
+run-name: "Fix with Claude: ${{ inputs.repo }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Repository to fix, owner/name"
+        required: true
+      ids:
+        description: 'Finding ids from its newest scan report, comma separated, or "all"'
+        required: true
+      model:
+        description: "Claude model"
+        required: false
+        default: claude-opus-5-5
+      workspace:
+        description: "Anthropic workspace ID (wrkspc_...), for a key that must name its workspace"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fix-${{ inputs.repo }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    name: Claude fixes the findings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.MGE_FIX_TOKEN }}
+      REPO: ${{ inputs.repo }}
+      IDS: ${{ inputs.ids }}
+      MODEL: ${{ inputs.model }}
+      WORKSPACE: ${{ inputs.workspace }}
+      SCAN_WORKFLOW: mge-security.yml
+      REPORT_NAME: mge-security-report
+      BRANCH: mge-security/fix-${{ github.run_id }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::The MGE_FIX_TOKEN secret is missing. Press Fix with Claude in MGE Admin: it adds it."; exit 1; }
+          [[ "$REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::Not a repository: $REPO"; exit 1; }
+          [[ "$MODEL" =~ ^claude-[a-z0-9.-]+$ ]] || { echo "::error::Not a Claude model name: $MODEL"; exit 1; }
+          [[ "$IDS" =~ ^[A-Za-z0-9,\ ]+$ ]] || { echo "::error::ids must be finding ids or all"; exit 1; }
+          [[ -z "$WORKSPACE" || "$WORKSPACE" =~ ^wrkspc_[A-Za-z0-9]+$ ]] || { echo "::error::Not an Anthropic workspace ID: $WORKSPACE"; exit 1; }
+
+      - name: Get the repository's code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.repo }}
+          token: ${{ secrets.MGE_FIX_TOKEN }}
+          fetch-depth: 1
+
+      - name: The newest scan report of its default branch
+        run: |
+          base=$(gh api "repos/$REPO" --jq .default_branch)
+          echo "BASE=$base" >> "$GITHUB_ENV"
+          for id in $(gh api "repos/$REPO/actions/workflows/$SCAN_WORKFLOW/runs?branch=$base&status=completed&per_page=8" --jq '.workflow_runs[].id'); do
+            if gh run download "$id" -R "$REPO" -n "$REPORT_NAME" -D "$RUNNER_TEMP/report" 2>/dev/null && [ -f "$RUNNER_TEMP/report/findings.json" ]; then
+              echo "Using the report of run $id"; exit 0
+            fi
+          done
+          echo "::error::$REPO has no scan report on $base yet. Run its code scan first."; exit 1
+
+      - name: Pick the findings
+        id: pick
+        env:
+          REPORT: ${{ runner.temp }}/report/findings.json
+          OUT: ${{ runner.temp }}/findings.md
+        run: |
+          # >>> BEGIN scripts/fix_select.py (copied in by scripts/build.py; edit the source file, not this block)
+          cat > "$RUNNER_TEMP/fix_select.py" <<'MGE_EOF'
+          #!/usr/bin/env python3
+          """Pick the findings Claude may fix, and write them as a plain list for it.
+
+          Reads:   $REPORT     findings.json from the newest scan of the default branch
+                   $IDS        finding ids, comma or space separated, or "all" for every finding
+          Writes:  $OUT        markdown list for Claude (one section per finding)
+          Prints:  count=<n>, skipped=<n> and kinds=<text> lines for $GITHUB_OUTPUT
+
+          Never handed to Claude, because a person has to decide:
+          - licenses (keep the package or replace it is a business and legal choice),
+          - passwords and keys (the key must be changed where it was issued, not only removed from code).
+          """
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          HUMAN_ONLY = {"gitleaks", "trufflehog"}
+
+
+          def plain(text):
+              """Markdown links as their label: Claude reads paths, not URLs."""
+              return re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", str(text or "")).strip()
+
+
+          def pick(report, ids):
+              findings = report.get("findings") or []
+              wanted = None if ids.strip().lower() == "all" else {x for x in re.split(r"[\s,]+", ids) if x}
+              chosen, skipped = [], []
+              for f in findings:
+                  if wanted is not None and f.get("id") not in wanted:
+                      continue
+                  human = f.get("tool") in HUMAN_ONLY or str(f.get("title", "")).startswith("License risk:")
+                  (skipped if human else chosen).append(f)
+              return chosen, skipped
+
+
+          def render(chosen):
+              lines = ["# Findings to fix", ""]
+              for n, f in enumerate(chosen, 1):
+                  lines += [
+                      f"## {n}. [{f.get('severity', 'unknown')}] {plain(f.get('title'))}",
+                      f"- id: {f.get('id')}",
+                      f"- tool: {f.get('tool')}",
+                      f"- where: {plain(f.get('where'))}",
+                      f"- what the scanner said: {plain(f.get('proof'))}",
+                      "",
+                  ]
+              return "\n".join(lines)
+
+
+          if __name__ == "__main__":
+              report = json.loads(Path(os.environ["REPORT"]).read_text())
+              chosen, skipped = pick(report, os.environ.get("IDS", "all"))
+              Path(os.environ["OUT"]).write_text(render(chosen))
+              kinds = sorted({plain(f.get("title")).split(":")[-1].strip() for f in chosen})
+              print(f"count={len(chosen)}")
+              print(f"skipped={len(skipped)}")
+              print(f"kinds={', '.join(kinds)[:300]}")
+              sys.exit(0)
+          MGE_EOF
+          # <<< END scripts/fix_select.py
+          python3 "$RUNNER_TEMP/fix_select.py" >> "$GITHUB_OUTPUT"
+          mkdir -p .mge-fix && cp "$RUNNER_TEMP/findings.md" .mge-fix/findings.md
+          cat .mge-fix/findings.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install the project's packages
+        if: steps.pick.outputs.count != '0'
+        run: |
+          # npm, pnpm or yarn, whichever the lockfile says. A failed install doesn't stop the fix:
+          # Claude can still mark false alarms, it just can't run the checks.
+          if [ -f pnpm-lock.yaml ]; then corepack enable && pnpm install --frozen-lockfile || echo "::warning::pnpm install failed"
+          elif [ -f yarn.lock ]; then corepack enable && yarn install --immutable || echo "::warning::yarn install failed"
+          elif [ -f package-lock.json ]; then npm ci --no-audit --no-fund || echo "::warning::npm ci failed"
+          fi
+
+      - name: Claude fixes them
+        if: steps.pick.outputs.count != '0'
+        env:
+          # A key that isn't tied to one workspace is refused unless every request names it.
+          ANTHROPIC_CUSTOM_HEADERS: "${{ inputs.workspace != '' && format('anthropic-workspace-id: {0}', inputs.workspace) || '' }}"
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          claude_args: >-
+            --model ${{ inputs.model }}
+            --max-turns 150
+            --allowedTools "Read,Edit,MultiEdit,Write,Glob,Grep,Bash(npm run:*),Bash(npm test:*),Bash(npx tsc:*),Bash(npx eslint:*),Bash(node --test:*),Bash(pnpm run:*),Bash(pnpm test:*),Bash(pnpm exec tsc:*),Bash(pnpm exec eslint:*),Bash(pnpm -r:*),Bash(yarn run:*),Bash(yarn test:*)"
+          prompt: |
+            You are fixing findings from MGE Security's scan of this repository. The list is in
+            .mge-fix/findings.md: each has a rule, a file and line, and what the scanner said.
+
+            For each finding, open the code and decide:
+            1. A real problem: fix it with the smallest change that keeps behaviour the same for users.
+               For HTML built from data, escape the data or use the project's existing escaping helper;
+               for a pattern built from data, escape it or avoid building it; and so on.
+            2. A false alarm (the data is fixed, already cleaned, or never comes from outside): don't change
+               the code. Put a comment on the line above it, in the file's comment syntax:
+               `// nosemgrep: <rule-name> -- <one short reason a non-programmer can read>`
+               The rule name must come first. Only for Opengrep findings ("Risky code pattern").
+            Many findings of one rule in one file usually share one answer: be consistent.
+
+            Then run the project's own checks that exist in package.json (type check, lint, tests) and fix
+            anything you broke. If a fix can't be made to pass, undo that fix and leave the finding as it was.
+            Don't add packages, don't change package.json or the lockfile, don't touch .github/, and don't
+            change anything not listed.
+
+            Last, write .mge-fix/summary.md for the pull request, in plain English for a business owner:
+            one line on what was done, then a short list grouped by rule: how many fixed for real, how many
+            marked as false alarms and why, and any you left alone and why. Then the checks you ran and how
+            they ended.
+
+      - name: Push the branch and open the pull request in the repository
+        if: steps.pick.outputs.count != '0'
+        env:
+          COUNT: ${{ steps.pick.outputs.count }}
+          SKIPPED: ${{ steps.pick.outputs.skipped }}
+        run: |
+          summary="$RUNNER_TEMP/summary.md"
+          if [ -f .mge-fix/summary.md ]; then cp .mge-fix/summary.md "$summary"; else echo "Claude fixed MGE Security findings." > "$summary"; fi
+          rm -rf .mge-fix
+          git add -A
+          # Never commit workflow changes, package files or lockfiles, whatever Claude did.
+          git reset -q -- .github package.json package-lock.json pnpm-lock.yaml yarn.lock 2>/dev/null || true
+          git reset -q -- '**/package.json' 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "Claude made no changes." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Claude made no changes, so there is no pull request."; exit 0
+          fi
+          {
+            echo ""; echo "---"
+            echo "Asked to fix $COUNT finding(s) from the newest scan of \`$BASE\`."
+            [ "$SKIPPED" != "0" ] && echo "$SKIPPED license or key finding(s) were left for a person to decide."
+            echo "The MGE Security scan and the build run on this pull request; merge once they pass."
+            echo ""; echo "_Made by MGE Security fix with Claude ([run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}))._"
+          } >> "$summary"
+          git switch -q -c "$BRANCH"
+          git -c user.name="MGE Security" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -F <(printf 'Fix %s MGE Security finding(s) with Claude\n\n' "$COUNT"; cat "$summary")
+          # Push with the MGE Admin token, whatever the checkout or Claude's action left as the remote.
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git -c http.https://github.com/.extraheader= push -q origin "$BRANCH"
+          gh api -X POST "repos/$REPO/labels" -f name=mge-security-fix -f color=0e8a16 -f description="Fix made by MGE Security with Claude" >/dev/null 2>&1 || true
+          # Opened with the MGE Admin token, so GitHub starts the repository's scan and build on it.
+          if num=$(gh api -X POST "repos/$REPO/pulls" -f title="Fix $COUNT security notes (Claude)" -f head="$BRANCH" -f base="$BASE" -F body=@"$summary" --jq .number 2>"$RUNNER_TEMP/pr.err"); then
+            gh api -X POST "repos/$REPO/issues/$num/labels" -f "labels[]=mge-security-fix" >/dev/null || true
+            echo "Pull request: https://github.com/$REPO/pull/$num" >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$RUNNER_TEMP/pr.err"
+            echo "Claude's fix is on branch \`$BRANCH\` in $REPO; MGE Admin opens the pull request (Security, Claude's fix is ready)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Fix pushed to $BRANCH; MGE Admin opens the pull request."
+          fi
