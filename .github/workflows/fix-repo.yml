@@ -164,7 +164,11 @@ jobs:
           fi
 
       - name: Claude fixes them
+        id: claude
         if: steps.pick.outputs.count != '0'
+        # If Claude stops early, what it finished still becomes a pull request (next steps); the
+        # repository's scan and build check it before MGE Admin offers Merge.
+        continue-on-error: true
         env:
           # A key that isn't tied to one workspace is refused unless every request names it.
           ANTHROPIC_CUSTOM_HEADERS: "${{ inputs.workspace != '' && format('anthropic-workspace-id: {0}', inputs.workspace) || '' }}"
@@ -200,11 +204,26 @@ jobs:
             marked as false alarms and why, and any you left alone and why. Then the checks you ran and how
             they ended.
 
+      - name: What Claude said at the end
+        if: always() && steps.pick.outputs.count != '0'
+        run: |
+          # Claude's own last words (its output is otherwise hidden): why it stopped, if it did.
+          out="$RUNNER_TEMP/claude-execution-output.json"
+          if [ -f "$out" ]; then
+            jq -r '[.[] | select(.type=="result")] | last | "turns: \(.num_turns)  cost: $\(.total_cost_usd)  error: \(.is_error)\n\(.result // "(no final message)")"' "$out" 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" | head -40 || echo "Couldn't read Claude's output file."
+            # Any API errors Claude Code met on the way (overloaded, rate limited, and so on).
+            jq -r '.[] | select(.type=="system" and (.subtype // "" | test("error|retry"; "i"))) | tostring' "$out" 2>/dev/null | head -5 | tee -a "$GITHUB_STEP_SUMMARY" || true
+            jq -r '[.[] | select(.type=="result")] | last | (.result // "") | .[0:500]' "$out" > "$RUNNER_TEMP/claude-last.txt" || true
+          else
+            echo "No Claude output file." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Push the branch and open the pull request in the repository
-        if: steps.pick.outputs.count != '0'
+        if: always() && steps.pick.outputs.count != '0'
         env:
           COUNT: ${{ steps.pick.outputs.count }}
           SKIPPED: ${{ steps.pick.outputs.skipped }}
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
         run: |
           summary="$RUNNER_TEMP/summary.md"
           if [ -f .mge-fix/summary.md ]; then cp .mge-fix/summary.md "$summary"; else echo "Claude fixed MGE Security findings." > "$summary"; fi
@@ -215,7 +234,12 @@ jobs:
           git reset -q -- '**/package.json' 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "Claude made no changes." >> "$GITHUB_STEP_SUMMARY"
+            # Stopping early with nothing to show is a failure; finishing with nothing to change is not.
+            if [ "$CLAUDE_OUTCOME" = "failure" ]; then echo "::error::Claude stopped before changing anything: $(cat "$RUNNER_TEMP/claude-last.txt" 2>/dev/null)"; exit 1; fi
             echo "::notice::Claude made no changes, so there is no pull request."; exit 0
+          fi
+          if [ "$CLAUDE_OUTCOME" = "failure" ]; then
+            { echo ""; echo "**Claude stopped before it finished.** This has what it fixed until then; run Fix with Claude again for the rest."; } >> "$summary"
           fi
           {
             echo ""; echo "---"
